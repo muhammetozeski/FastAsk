@@ -4,6 +4,7 @@
         xmlns:models="clr-namespace:FastAsk.Models"
         xmlns:helpers="clr-namespace:FastAsk.Helpers"
         Title="FastAsk"
+        Icon="pack://application:,,,/Assets/icon.ico"
         Width="660"
         Height="560"
         MinWidth="460"
@@ -46,15 +47,13 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- App mark -->
+                    <!-- App icon -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="24" Height="24" CornerRadius="6" Background="{StaticResource AccentGradientBrush}" Margin="0,0,8,0">
-                            <Path Data="M13 2L4.5 13H11L9.5 22L19.5 10.5H13L13 2Z"
-                                  Fill="#0B0F19"
-                                  Stretch="Uniform"
-                                  Width="13" Height="13"
-                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Image Source="pack://application:,,,/Assets/icon.ico"
+                               Width="22" Height="22"
+                               Margin="0,0,8,0"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               VerticalAlignment="Center" />
                         <TextBlock x:Name="TitleText" Text="FastAsk" FontWeight="SemiBold" FontSize="13.5"
                                    Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                     </StackPanel>
@@ -157,13 +156,19 @@
                                         <StackPanel>
                                             <Grid Margin="0,0,0,6">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Image Source="pack://application:,,,/Assets/icon.ico"
+                                                           Width="16" Height="16"
+                                                           Margin="0,0,6,0"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           VerticalAlignment="Center" />
                                                     <TextBox Text="{Binding RoleLabel, Mode=OneWay}"
                                                              IsReadOnly="True"
                                                              Background="Transparent"
                                                              BorderThickness="0"
                                                              Padding="0"
                                                              FontSize="11" FontWeight="SemiBold"
-                                                             Foreground="{StaticResource BorderFocusBrush}" />
+                                                             Foreground="{StaticResource BorderFocusBrush}"
+                                                             VerticalAlignment="Center" />
                                                     <Ellipse Width="7" Height="7" Fill="{StaticResource WarningBrush}"
                                                              Margin="7,0,0,0" VerticalAlignment="Center"
                                                              Visibility="{Binding IsStreaming, Converter={StaticResource BoolToVis}}" />
@@ -297,12 +302,11 @@
                             VerticalAlignment="Center"
                             Margin="32"
                             IsHitTestVisible="False">
-                    <Border Width="48" Height="48" CornerRadius="13" Background="{StaticResource AccentGradientBrush}"
-                            HorizontalAlignment="Center" Margin="0,0,0,12" Opacity="0.92">
-                        <Path Data="M13 2L4.5 13H11L9.5 22L19.5 10.5H13L13 2Z"
-                              Fill="#0B0F19" Stretch="Uniform" Width="24" Height="24"
-                              HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Image Source="pack://application:,,,/Assets/icon.ico"
+                           Width="48" Height="48"
+                           Margin="0,0,0,12"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           HorizontalAlignment="Center" />
                     <TextBlock x:Name="EmptyStateTitleText" Text="Hızlı soru sor"
                                FontSize="17" FontWeight="SemiBold"
                                Foreground="{StaticResource TextPrimaryBrush}"
