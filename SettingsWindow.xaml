@@ -121,6 +121,7 @@
                                  Height="36"
                                  Width="120"
                                  HorizontalAlignment="Left"
+                                 VerticalContentAlignment="Center"
                                  FontFamily="Cascadia Mono, Consolas" />
                     </StackPanel>
 
@@ -139,6 +140,7 @@
                                  TextWrapping="Wrap"
                                  Height="110"
                                  VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top"
                                  FontSize="12.5" />
                     </StackPanel>
 
