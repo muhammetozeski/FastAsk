@@ -1,0 +1,12 @@
+RegisterHotKey
+UnregisterHotKey
+SetForegroundWindow
+AllowSetForegroundWindow
+ShowWindow
+GetForegroundWindow
+GetWindowThreadProcessId
+AttachThreadInput
+GetCurrentThreadId
+HOT_KEY_MODIFIERS
+WM_HOTKEY
+SHOW_WINDOW_CMD

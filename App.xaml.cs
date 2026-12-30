@@ -1,0 +1,155 @@
+using System.Windows;
+using FastAsk.Localization;
+using FastAsk.Services;
+
+namespace FastAsk;
+
+/// <summary>Application entry point managing single-instance activation, hotkey, tray icon, and pre-warmed window pool.</summary>
+public partial class App : System.Windows.Application
+{
+    const bool IsLogEnabled = true;
+
+    Mutex? _singleInstanceMutex;
+    EventWaitHandle? _wakeEvent;
+    CancellationTokenSource? _wakeListenerCts;
+    AntigravityClient? _client;
+    GlobalHotkeyService? _hotkeyService;
+    TrayIconService? _trayService;
+    ChatWindowPool? _windowPool;
+    SettingsWindow? _settingsWindow;
+
+    /// <inheritdoc />
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool isFirstInstance);
+        if (!isFirstInstance)
+        {
+            TrySignalExistingInstance();
+            Shutdown(0);
+            return;
+        }
+
+        var init = ApplicationServices.Initialize();
+        if (!init.Succeeded)
+        {
+            System.Windows.MessageBox.Show(
+                init.Error?.Message ?? "Initialization failed.",
+                AppTitle,
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log($"Unhandled dispatcher exception: {args.Exception}", isRun: true);
+            args.Handled = true;
+        };
+
+        _client = new AntigravityClient();
+        _windowPool = new ChatWindowPool(_client, OpenSettings);
+        _trayService = new TrayIconService();
+        _trayService.NewChatRequested += () => _windowPool.ShowNextWindow();
+        _trayService.SettingsRequested += OpenSettings;
+        _trayService.ExitRequested += ShutdownApp;
+
+        _hotkeyService = new GlobalHotkeyService();
+        _hotkeyService.HotkeyPressed += () => _windowPool.ShowNextWindow();
+        bool hotkeyOk = _hotkeyService.Register(DefaultHotkeyVirtualKeyOem102);
+        if (!hotkeyOk)
+        {
+            _trayService.ShowBalloon(
+                AppTitle,
+                string.Format(Strings.StatusHotkeyFailed, DefaultHotkeyLabel),
+                isWarning: true);
+        }
+
+        StartSingleInstanceWakeListener();
+
+        // Warm up the Antigravity connection and model list in the background without blocking startup.
+        _ = RunSafelyAsync(async token =>
+        {
+            await _client.GetModelsAsync(cancellationToken: token);
+        });
+
+        // Pre-warm one empty window in RAM immediately.
+        _windowPool.EnsurePrewarmed();
+
+        bool startInBackground = e.Args.Any(arg =>
+            string.Equals(arg, "--background", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(arg, "-b", StringComparison.OrdinalIgnoreCase));
+
+        if (!startInBackground)
+            _windowPool.ShowNextWindow();
+
+        Log($"FastAsk started; hotkeyRegistered={hotkeyOk}; background={startInBackground}", isRun: IsLogEnabled);
+    }
+
+    void StartSingleInstanceWakeListener()
+    {
+        _wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, SingleInstanceWakeEventName);
+        _wakeListenerCts = new CancellationTokenSource();
+        var token = _wakeListenerCts.Token;
+
+        _ = Task.Run(() =>
+        {
+            WaitHandle[] handles = [_wakeEvent, token.WaitHandle];
+            while (!token.IsCancellationRequested)
+            {
+                int signaled = WaitHandle.WaitAny(handles);
+                if (signaled == 0)
+                    Dispatcher.BeginInvoke(() => _windowPool?.ShowNextWindow());
+                else
+                    break;
+            }
+        }, token);
+    }
+
+    static void TrySignalExistingInstance()
+    {
+        try
+        {
+            using var existing = EventWaitHandle.OpenExisting(SingleInstanceWakeEventName);
+            existing.Set();
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to signal existing instance; err={ex.Message}", isRun: IsLogEnabled);
+        }
+    }
+
+    void OpenSettings()
+    {
+        if (_client is null)
+            return;
+
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_client);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    void ShutdownApp()
+    {
+        Log("FastAsk shutdown requested.", isRun: IsLogEnabled);
+        _wakeListenerCts?.Cancel();
+        _hotkeyService?.Dispose();
+        _trayService?.Dispose();
+        _windowPool?.ShutdownAndArchiveAll();
+        _client?.Dispose();
+        _wakeEvent?.Dispose();
+        _wakeListenerCts?.Dispose();
+        _singleInstanceMutex?.ReleaseMutex();
+        _singleInstanceMutex?.Dispose();
+        Shutdown(0);
+    }
+}
