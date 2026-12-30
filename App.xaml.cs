@@ -4,7 +4,7 @@ using FastAsk.Services;
 
 namespace FastAsk;
 
-/// <summary>Application entry point managing single-instance activation, hotkey, tray icon, and pre-warmed window pool.</summary>
+/// <summary>Application entry point managing single-instance activation, hotkey, startup registration, tray icon, and pre-warmed window pool.</summary>
 public partial class App : System.Windows.Application
 {
     const bool IsLogEnabled = true;
@@ -13,6 +13,7 @@ public partial class App : System.Windows.Application
     EventWaitHandle? _wakeEvent;
     CancellationTokenSource? _wakeListenerCts;
     AntigravityClient? _client;
+    QuotaMetricsService? _quotaMetrics;
     GlobalHotkeyService? _hotkeyService;
     TrayIconService? _trayService;
     ChatWindowPool? _windowPool;
@@ -49,8 +50,12 @@ public partial class App : System.Windows.Application
             args.Handled = true;
         };
 
+        // Ensure standard Windows HKCU Run startup matches the persisted setting (enabled by default).
+        RunSafely(() => StartupRegistrationService.Apply(Settings.StartWithWindows.Value));
+
         _client = new AntigravityClient();
-        _windowPool = new ChatWindowPool(_client, OpenSettings);
+        _quotaMetrics = new QuotaMetricsService(_client);
+        _windowPool = new ChatWindowPool(_client, _quotaMetrics, OpenSettings);
         _trayService = new TrayIconService();
         _trayService.NewChatRequested += () => _windowPool.ShowNextWindow();
         _trayService.SettingsRequested += OpenSettings;
@@ -58,12 +63,12 @@ public partial class App : System.Windows.Application
 
         _hotkeyService = new GlobalHotkeyService();
         _hotkeyService.HotkeyPressed += () => _windowPool.ShowNextWindow();
-        bool hotkeyOk = _hotkeyService.Register(DefaultHotkeyVirtualKeyOem102);
+        bool hotkeyOk = RegisterConfiguredHotkey();
         if (!hotkeyOk)
         {
             _trayService.ShowBalloon(
                 AppTitle,
-                string.Format(Strings.StatusHotkeyFailed, DefaultHotkeyLabel),
+                string.Format(Strings.StatusHotkeyFailed, Settings.HotkeyLabel.Value),
                 isWarning: true);
         }
 
@@ -85,7 +90,17 @@ public partial class App : System.Windows.Application
         if (!startInBackground)
             _windowPool.ShowNextWindow();
 
-        Log($"FastAsk started; hotkeyRegistered={hotkeyOk}; background={startInBackground}", isRun: IsLogEnabled);
+        Log($"FastAsk started; hotkeyRegistered={hotkeyOk}; hotkey={Settings.HotkeyLabel.Value}; startWithWindows={Settings.StartWithWindows.Value}; background={startInBackground}", isRun: IsLogEnabled);
+    }
+
+    bool RegisterConfiguredHotkey()
+    {
+        if (_hotkeyService is null)
+            return false;
+
+        int vk = Settings.HotkeyVirtualKey.Value > 0 ? Settings.HotkeyVirtualKey.Value : DefaultHotkeyVirtualKeyOem102;
+        string mods = string.IsNullOrWhiteSpace(Settings.HotkeyModifiers.Value) ? DefaultHotkeyModifiers : Settings.HotkeyModifiers.Value;
+        return _hotkeyService.Register(mods, vk);
     }
 
     void StartSingleInstanceWakeListener()
@@ -132,7 +147,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_client);
+        _settingsWindow = new SettingsWindow(_client, RegisterConfiguredHotkey);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();

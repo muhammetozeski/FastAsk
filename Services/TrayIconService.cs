@@ -57,6 +57,7 @@ internal sealed class TrayIconService : IDisposable
 
         ApplyLocalization();
         LocManager.LanguageChanged += OnLanguageChanged;
+        SettingsManager.SettingsSaved += OnSettingsSaved;
         Log("Tray icon initialized.", isRun: IsLogEnabled);
     }
 
@@ -73,17 +74,20 @@ internal sealed class TrayIconService : IDisposable
             isWarning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
     }
 
-    /// <summary>Applies the active language strings to tray tooltip and menu items.</summary>
+    /// <summary>Applies the active language strings and hotkey label to tray tooltip and menu items.</summary>
     public void ApplyLocalization()
     {
-        _notifyIcon.Text = string.Format(Strings.TrayTooltip, DefaultHotkeyLabel);
-        _newChatItem.Text = string.Format(Strings.TrayNewChat, DefaultHotkeyLabel);
+        string hotkey = string.IsNullOrWhiteSpace(Settings.HotkeyLabel.Value) ? DefaultHotkeyLabel : Settings.HotkeyLabel.Value;
+        _notifyIcon.Text = string.Format(Strings.TrayTooltip, hotkey);
+        _newChatItem.Text = string.Format(Strings.TrayNewChat, hotkey);
         _settingsItem.Text = Strings.TraySettings;
         _openFolderItem.Text = Strings.TrayOpenFolder;
         _exitItem.Text = Strings.TrayExit;
     }
 
     void OnLanguageChanged() => System.Windows.Application.Current?.Dispatcher.BeginInvoke(ApplyLocalization);
+
+    void OnSettingsSaved() => System.Windows.Application.Current?.Dispatcher.BeginInvoke(ApplyLocalization);
 
     static Icon? LoadEmbeddedIcon()
     {
@@ -113,6 +117,7 @@ internal sealed class TrayIconService : IDisposable
     public void Dispose()
     {
         LocManager.LanguageChanged -= OnLanguageChanged;
+        SettingsManager.SettingsSaved -= OnSettingsSaved;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _ownedIcon?.Dispose();

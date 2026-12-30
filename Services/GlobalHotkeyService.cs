@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Windows.Input;
 using System.Windows.Interop;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -8,7 +8,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace FastAsk.Services;
 
-/// <summary>Registers the global Ctrl + &lt; hotkey using Win32 RegisterHotKey via CsWin32.</summary>
+/// <summary>Registers a customizable global hotkey using Win32 RegisterHotKey via CsWin32.</summary>
 internal sealed class GlobalHotkeyService : IDisposable
 {
     const bool IsLogEnabled = true;
@@ -23,10 +23,11 @@ internal sealed class GlobalHotkeyService : IDisposable
     /// <summary>Gets whether the global hotkey is currently registered with Windows.</summary>
     public bool IsRegistered => _registered;
 
-    /// <summary>Creates a hidden message window and registers Ctrl + &lt; (VK_OEM_102).</summary>
-    /// <param name="virtualKey">Virtual key code to register. Defaults to VK_OEM_102 (&lt; on Turkish Q).</param>
+    /// <summary>Creates a hidden message window and registers the configured global hotkey.</summary>
+    /// <param name="modifiersText">Modifier names separated by '+', such as "Ctrl+Shift".</param>
+    /// <param name="virtualKey">Win32 virtual key code.</param>
     /// <returns>True when registration succeeded; false if another application owns the hotkey.</returns>
-    public bool Register(int virtualKey = DefaultHotkeyVirtualKeyOem102)
+    public bool Register(string modifiersText, int virtualKey)
     {
         Unregister();
 
@@ -40,17 +41,87 @@ internal sealed class GlobalHotkeyService : IDisposable
         _source.AddHook(WndProc);
 
         var hwnd = new HWND(_source.Handle);
-        var modifiers = HOT_KEY_MODIFIERS.MOD_CONTROL | HOT_KEY_MODIFIERS.MOD_NOREPEAT;
+        var modifiers = ParseModifiers(modifiersText) | HOT_KEY_MODIFIERS.MOD_NOREPEAT;
         _registered = PInvoke.RegisterHotKey(hwnd, HotkeyId, modifiers, (uint)virtualKey);
+        string label = FormatHotkeyLabel(modifiers, virtualKey);
         if (!_registered)
         {
             int err = Marshal.GetLastWin32Error();
-            Log($"RegisterHotKey failed; vk=0x{virtualKey:X2}; win32Error={err}", isRun: IsLogEnabled);
+            Log($"RegisterHotKey failed; label={label}; vk=0x{virtualKey:X2}; win32Error={err}", isRun: IsLogEnabled);
             return false;
         }
 
-        Log($"RegisterHotKey succeeded; label={DefaultHotkeyLabel}; vk=0x{virtualKey:X2}", isRun: IsLogEnabled);
+        Log($"RegisterHotKey succeeded; label={label}; vk=0x{virtualKey:X2}", isRun: IsLogEnabled);
         return true;
+    }
+
+    /// <summary>Parses a persisted modifier string into Win32 HOT_KEY_MODIFIERS flags.</summary>
+    /// <param name="modifiersText">Modifier text such as "Ctrl", "Ctrl+Shift", or "Alt".</param>
+    /// <returns>Parsed modifier flags.</returns>
+    public static HOT_KEY_MODIFIERS ParseModifiers(string? modifiersText)
+    {
+        HOT_KEY_MODIFIERS flags = 0;
+        if (string.IsNullOrWhiteSpace(modifiersText))
+            return HOT_KEY_MODIFIERS.MOD_CONTROL;
+
+        foreach (string part in modifiersText.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.Equals("Ctrl", StringComparison.OrdinalIgnoreCase) || part.Equals("Control", StringComparison.OrdinalIgnoreCase))
+                flags |= HOT_KEY_MODIFIERS.MOD_CONTROL;
+            else if (part.Equals("Shift", StringComparison.OrdinalIgnoreCase))
+                flags |= HOT_KEY_MODIFIERS.MOD_SHIFT;
+            else if (part.Equals("Alt", StringComparison.OrdinalIgnoreCase))
+                flags |= HOT_KEY_MODIFIERS.MOD_ALT;
+            else if (part.Equals("Win", StringComparison.OrdinalIgnoreCase) || part.Equals("Windows", StringComparison.OrdinalIgnoreCase))
+                flags |= HOT_KEY_MODIFIERS.MOD_WIN;
+        }
+
+        return flags == 0 ? HOT_KEY_MODIFIERS.MOD_CONTROL : flags;
+    }
+
+    /// <summary>Serializes WPF ModifierKeys into a normalized '+'-separated string.</summary>
+    public static string SerializeModifiers(ModifierKeys modifiers)
+    {
+        var parts = new List<string>();
+        if (modifiers.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
+        if (modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
+        if (modifiers.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
+        if (modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
+        return string.Join("+", parts);
+    }
+
+    /// <summary>Formats a Win32 modifier mask and virtual key code for display.</summary>
+    public static string FormatHotkeyLabel(HOT_KEY_MODIFIERS modifiers, int virtualKey)
+    {
+        var parts = new List<string>();
+        if (modifiers.HasFlag(HOT_KEY_MODIFIERS.MOD_CONTROL)) parts.Add("Ctrl");
+        if (modifiers.HasFlag(HOT_KEY_MODIFIERS.MOD_ALT)) parts.Add("Alt");
+        if (modifiers.HasFlag(HOT_KEY_MODIFIERS.MOD_SHIFT)) parts.Add("Shift");
+        if (modifiers.HasFlag(HOT_KEY_MODIFIERS.MOD_WIN)) parts.Add("Win");
+        parts.Add(FormatVirtualKey(virtualKey));
+        return string.Join(" + ", parts);
+    }
+
+    /// <summary>Formats a single virtual key code cleanly, mapping OEM_102 to '&lt;'.</summary>
+    public static string FormatVirtualKey(int virtualKey)
+    {
+        if (virtualKey == DefaultHotkeyVirtualKeyOem102)
+            return "<";
+
+        Key key = KeyInterop.KeyFromVirtualKey(virtualKey);
+        return key switch
+        {
+            Key.Oem102 => "<",
+            Key.Space => "Space",
+            Key.OemComma => ",",
+            Key.OemPeriod => ".",
+            Key.OemMinus => "-",
+            Key.OemPlus => "+",
+            Key.OemQuestion => "?",
+            Key.OemTilde => "\"",
+            _ when key >= Key.D0 && key <= Key.D9 => ((char)('0' + (key - Key.D0))).ToString(),
+            _ => key.ToString()
+        };
     }
 
     /// <summary>Unregisters the hotkey and destroys the message window.</summary>

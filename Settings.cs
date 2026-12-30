@@ -36,8 +36,18 @@ internal static class Settings
     public static readonly Setting<string> DefaultEffort = new(AppConstants.DefaultEffortName);
     public static readonly Setting<string> ExtraAgentsInstructions = new("");
     public static readonly Setting<bool> AlwaysOnTop = new(true);
+    public static readonly Setting<bool> StartWithWindows = new(true);
+    public static readonly Setting<bool> ShowMessageMetrics = new(true);
+    public static readonly Setting<bool> ExpandToolsByDefault = new(true);
+    public static readonly Setting<bool> RememberWindowBounds = new(true);
+    public static readonly Setting<int> ArchiveDelaySeconds = new(0);
+    public static readonly Setting<string> HotkeyModifiers = new(AppConstants.DefaultHotkeyModifiers);
+    public static readonly Setting<int> HotkeyVirtualKey = new(AppConstants.DefaultHotkeyVirtualKeyOem102);
+    public static readonly Setting<string> HotkeyLabel = new(AppConstants.DefaultHotkeyLabel);
     public static readonly Setting<double> WindowWidth = new(660);
     public static readonly Setting<double> WindowHeight = new(560);
+    public static readonly Setting<double> WindowLeft = new(double.NaN);
+    public static readonly Setting<double> WindowTop = new(double.NaN);
 }
 
 internal interface ISetting

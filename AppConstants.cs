@@ -16,7 +16,13 @@ internal static class AppConstants
     public const string LanguageServerServicePath = "/exa.language_server_pb.LanguageServerService";
     public const string ConversationServicePath = "/product.v1.ConversationService";
     public const int DefaultHotkeyVirtualKeyOem102 = 0xE2;
+    public const string DefaultHotkeyModifiers = "Ctrl";
     public const string DefaultHotkeyLabel = "Ctrl + <";
+    public const string StartupRegistryKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    public const string StartupRegistryValueName = "FastAsk";
+    public const string SpendHudMonthlyPricePath = @"C:\E\kp\AntigravityMods\Mods\SpendHud\MonthlyPrice.txt";
+    public const double DefaultMonthlyPriceTL = 2000.0;
+    public const int DefaultContextLimit = 512_000;
     public const string SingleInstanceMutexName = "Local\\FastAsk_SingleInstance_Mutex";
     public const string SingleInstanceWakeEventName = "Local\\FastAsk_OpenWindow_Event";
 

@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="FastAsk Ayarları"
-        Width="490"
-        Height="520"
-        MinWidth="420"
-        MinHeight="430"
+        Width="520"
+        Height="660"
+        MinWidth="440"
+        MinHeight="500"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -35,7 +35,9 @@
                     <TextBlock x:Name="TitleText" Text="FastAsk Ayarları" FontSize="14" FontWeight="SemiBold"
                                Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                     <Button HorizontalAlignment="Right" Style="{StaticResource CloseButtonStyle}" Click="CancelButton_Click">
-                        <TextBlock Text="✕" FontSize="12" FontWeight="SemiBold" />
+                        <Path Data="M18.3 5.71L12 12L5.7 5.71L4.29 7.12L10.59 13.41L4.29 19.71L5.7 21.12L12 14.83L18.3 21.12L19.71 19.71L13.41 13.41L19.71 7.12L18.3 5.71Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Stretch="Uniform" Width="11" Height="11" />
                     </Button>
                 </Grid>
             </Border>
@@ -78,6 +80,50 @@
                                   Height="34" />
                     </StackPanel>
 
+                    <!-- Global Hotkey -->
+                    <StackPanel Margin="0,0,0,14">
+                        <TextBlock x:Name="HotkeyLabelText" Text="Genel kısayol" FontSize="12"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="HotkeyCaptureTextBox"
+                                     Grid.Column="0"
+                                     Style="{StaticResource DarkTextBoxStyle}"
+                                     IsReadOnly="True"
+                                     Cursor="Hand"
+                                     FontFamily="Cascadia Mono, Consolas"
+                                     FontSize="13"
+                                     Height="36"
+                                     VerticalContentAlignment="Center"
+                                     GotKeyboardFocus="HotkeyCaptureTextBox_GotKeyboardFocus"
+                                     LostKeyboardFocus="HotkeyCaptureTextBox_LostKeyboardFocus"
+                                     PreviewKeyDown="HotkeyCaptureTextBox_PreviewKeyDown" />
+                            <Button x:Name="HotkeyResetButton"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="12,6"
+                                    Height="36"
+                                    Click="HotkeyResetButton_Click"
+                                    Content="Sıfırla" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Archive Delay -->
+                    <StackPanel Margin="0,0,0,14">
+                        <TextBlock x:Name="ArchiveDelayLabel" Text="Arşivleme gecikmesi (saniye)" FontSize="12"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                        <TextBox x:Name="ArchiveDelayTextBox"
+                                 Style="{StaticResource DarkTextBoxStyle}"
+                                 Height="36"
+                                 Width="120"
+                                 HorizontalAlignment="Left"
+                                 FontFamily="Cascadia Mono, Consolas" />
+                    </StackPanel>
+
                     <!-- Custom Agents Instructions -->
                     <StackPanel Margin="0,0,0,14">
                         <TextBlock x:Name="ExtraInstructionsLabel" Text="Ek Agents Talimatları" FontSize="12"
@@ -91,28 +137,27 @@
                                  Style="{StaticResource DarkTextBoxStyle}"
                                  AcceptsReturn="True"
                                  TextWrapping="Wrap"
-                                 Height="132"
+                                 Height="110"
                                  VerticalScrollBarVisibility="Auto"
                                  FontSize="12.5" />
                     </StackPanel>
 
-                    <!-- Always on top -->
+                    <!-- Checkboxes -->
+                    <CheckBox x:Name="StartWithWindowsCheckBox"
+                              Style="{StaticResource DarkCheckBoxStyle}"
+                              Margin="0,0,0,10" />
+                    <CheckBox x:Name="ShowMessageMetricsCheckBox"
+                              Style="{StaticResource DarkCheckBoxStyle}"
+                              Margin="0,0,0,10" />
+                    <CheckBox x:Name="ExpandToolsByDefaultCheckBox"
+                              Style="{StaticResource DarkCheckBoxStyle}"
+                              Margin="0,0,0,10" />
+                    <CheckBox x:Name="RememberWindowBoundsCheckBox"
+                              Style="{StaticResource DarkCheckBoxStyle}"
+                              Margin="0,0,0,10" />
                     <CheckBox x:Name="AlwaysOnTopCheckBox"
                               Style="{StaticResource DarkCheckBoxStyle}"
-                              Margin="0,0,0,12"
-                              Content="Pencere her zaman üstte kalsın" />
-
-                    <!-- Hotkey info -->
-                    <Border Background="{StaticResource BgSurfaceBrush}"
-                            BorderBrush="{StaticResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="11,8">
-                        <TextBlock x:Name="HotkeyHintText"
-                                   FontSize="11.5"
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                    </Border>
+                              Margin="0,0,0,6" />
                 </StackPanel>
             </ScrollViewer>
 
@@ -123,7 +168,7 @@
                     BorderThickness="0,1,0,0"
                     Padding="16,11">
                 <Grid>
-                    <TextBlock x:Name="FeedbackText" FontSize="11.5" Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FeedbackText" FontSize="11.5" Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="260" HorizontalAlignment="Left" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="CancelButton" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"
                                 Click="CancelButton_Click" Content="Vazgeç" />

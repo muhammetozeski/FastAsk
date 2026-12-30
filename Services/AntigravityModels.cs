@@ -46,10 +46,27 @@ internal sealed record ChatTurnSnapshot(
     string? ErrorMessage,
     string? StopReason,
     string? TerminationReason,
-    int TotalSteps);
+    int TotalSteps,
+    long InputTokens = 0,
+    long OutputTokens = 0,
+    long CacheReadTokens = 0,
+    int ContextLimit = DefaultContextLimit,
+    DateTimeOffset? CompletedAt = null);
 
 /// <summary>Contains the catalog returned from Antigravity's GetUserStatus endpoint.</summary>
 internal sealed record ModelCatalogSnapshot(
     ModelCatalogEntry[] Entries,
     ModelGroup[] Groups,
     ModelCatalogEntry? DefaultEntry);
+
+/// <summary>Represents a single weekly quota percentage reading for a model family.</summary>
+internal sealed record WeeklyQuotaReading(
+    string Family,
+    double RemainingPct,
+    DateTimeOffset Timestamp);
+
+/// <summary>Contains settled per-turn cost and weekly quota drop measurements.</summary>
+internal sealed record TurnQuotaDelta(
+    double WeekDropPct,
+    double CostTL,
+    bool IsApprox);

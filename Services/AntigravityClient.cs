@@ -381,6 +381,52 @@ internal sealed class AntigravityClient : IDisposable
         Log($"Canceled active turn; id={conversationId}", isRun: IsLogEnabled);
     }
 
+    /// <summary>Reads the current weekly remaining quota percentage for the specified model family.</summary>
+    /// <param name="family">Model family name, typically Gemini or Claude.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The weekly quota reading, or null if the family bucket is unavailable.</returns>
+    public async Task<WeeklyQuotaReading?> GetWeeklyQuotaRemainingPctAsync(
+        string family,
+        CancellationToken cancellationToken = default)
+    {
+        var conn = await EnsureConnectedAsync(cancellationToken: cancellationToken);
+        var json = await PostJsonAsync(
+            conn,
+            LanguageServerServicePath,
+            "RetrieveUserQuotaSummary",
+            new JsonObject { ["forceRefresh"] = true },
+            cancellationToken);
+
+        var groups = json?["response"]?["groups"] as JsonArray ?? json?["groups"] as JsonArray;
+        if (groups is null)
+            return null;
+
+        foreach (var node in groups)
+        {
+            if (node is not JsonObject group)
+                continue;
+            string displayName = group["displayName"]?.GetValue<string>() ?? string.Empty;
+            if (!displayName.Contains(family, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (group["buckets"] is not JsonArray buckets)
+                continue;
+
+            foreach (var bNode in buckets)
+            {
+                if (bNode is not JsonObject bucket)
+                    continue;
+                if (!string.Equals(bucket["window"]?.GetValue<string>(), "weekly", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (bucket["remainingFraction"] is JsonNode fracNode && fracNode.GetValue<double>() is double frac && double.IsFinite(frac))
+                    return new WeeklyQuotaReading(family, frac * 100.0, DateTimeOffset.Now);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Archives a conversation so it is hidden from the main Antigravity list while keeping its transcript.</summary>
     /// <param name="conversationId">Conversation to archive.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -1057,6 +1103,26 @@ internal sealed class AntigravityClient : IDisposable
             }
         }
 
+        long inputTokens = 0;
+        long outputTokens = 0;
+        long cacheReadTokens = 0;
+        DateTimeOffset? completedAt = null;
+        if (replyStep?["metadata"] is JsonObject replyMeta)
+        {
+            if (replyMeta["modelUsage"] is JsonObject usage)
+            {
+                inputTokens = ParseTokenCount(usage["inputTokens"]);
+                outputTokens = ParseTokenCount(usage["outputTokens"]);
+                cacheReadTokens = ParseTokenCount(usage["cacheReadTokens"]);
+            }
+
+            string? tsText = replyMeta["completedAt"]?.GetValue<string>()
+                ?? replyMeta["finishedGeneratingAt"]?.GetValue<string>()
+                ?? replyMeta["createdAt"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(tsText) && DateTimeOffset.TryParse(tsText, out var parsedTs))
+                completedAt = parsedTs.ToLocalTime();
+        }
+
         return new ChatTurnSnapshot(
             conversationId,
             runStatus,
@@ -1068,7 +1134,32 @@ internal sealed class AntigravityClient : IDisposable
             errorMessage,
             stopReason,
             termination,
-            totalSteps);
+            totalSteps,
+            inputTokens,
+            outputTokens,
+            cacheReadTokens,
+            DefaultContextLimit,
+            completedAt);
+    }
+
+    static long ParseTokenCount(JsonNode? node)
+    {
+        if (node is null)
+            return 0;
+        try
+        {
+            if (node is JsonValue jv)
+            {
+                if (jv.TryGetValue<long>(out long num))
+                    return num;
+                if (jv.TryGetValue<string>(out string? str) && long.TryParse(str, out long parsed))
+                    return parsed;
+            }
+        }
+        catch
+        {
+        }
+        return 0;
     }
 
     static ToolUsageItem[] ExtractToolUsages(SortedDictionary<int, JsonObject> steps, int startIndex)

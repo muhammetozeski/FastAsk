@@ -24,8 +24,17 @@ internal static class Strings
     public static string SettingExtraAgentsInstructions = "Ek Agents Talimatları (sadece FastAsk sohbetlerine eklenir)";
     public static string SettingExtraAgentsHint = "Bu metin yalnızca FastAsk'ten açılan sohbetlerin sistem talimatına özel bir bölüm olarak eklenir. Genel AGENTS.md dosyanızı değiştirmez.";
     public static string SettingAlwaysOnTop = "Pencere her zaman üstte kalsın";
+    public static string SettingStartWithWindows = "Windows başlangıcında sistem tepsisinde başlat";
+    public static string SettingShowMessageMetrics = "Mesaj sonunda TL, haftalık kota, kontext ve tarih göster";
+    public static string SettingExpandToolsByDefault = "Araç çağrılarını varsayılan olarak açık getir";
+    public static string SettingRememberWindowBounds = "Pencere boyutunu ve konumunu hatırla";
+    public static string SettingArchiveDelaySeconds = "Kapatınca arşivleme gecikmesi (saniye, 0 = hemen)";
     public static string SettingHotkeyLabel = "Genel kısayol";
+    public static string SettingHotkeyCapturePrompt = "Yeni kısayol tuşlarına basın...";
+    public static string SettingHotkeyReset = "Sıfırla";
     public static string SettingHotkeyHint = "Kısayol: {0} (her basışta boş bir sohbet penceresi hemen açılır)";
+    public static string SettingInvalidArchiveDelay = "Arşivleme gecikmesi 0 veya daha büyük tam sayı olmalıdır.";
+    public static string ButtonCloseWithoutArchive = "Arşivlemeden kapat";
     public static string SettingsSaved = "Ayarlar kaydedildi.";
     public static string SettingsSaveFailed = "Ayarlar kaydedilemedi.";
     public static string NoEffortOption = "Varsayılan";

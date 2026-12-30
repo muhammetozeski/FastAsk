@@ -12,8 +12,17 @@
   <s name="SettingExtraAgentsInstructions">Extra Agents Instructions (FastAsk chats only)</s>
   <s name="SettingExtraAgentsHint">Appended as a custom section in the system prompt only for conversations started from FastAsk. Does not modify your global AGENTS.md.</s>
   <s name="SettingAlwaysOnTop">Keep window always on top</s>
+  <s name="SettingStartWithWindows">Start in system tray with Windows</s>
+  <s name="SettingShowMessageMetrics">Show TL cost, weekly quota, context, and timestamp after each message</s>
+  <s name="SettingExpandToolsByDefault">Expand tool calls by default</s>
+  <s name="SettingRememberWindowBounds">Remember window size and position</s>
+  <s name="SettingArchiveDelaySeconds">Archive delay on close (seconds, 0 = immediate)</s>
   <s name="SettingHotkeyLabel">Global hotkey</s>
+  <s name="SettingHotkeyCapturePrompt">Press new shortcut keys...</s>
+  <s name="SettingHotkeyReset">Reset</s>
   <s name="SettingHotkeyHint">Hotkey: {0} (opens a fresh empty chat window immediately on every press)</s>
+  <s name="SettingInvalidArchiveDelay">Archive delay must be an integer greater than or equal to 0.</s>
+  <s name="ButtonCloseWithoutArchive">Close without archiving</s>
   <s name="SettingsSaved">Settings saved.</s>
   <s name="SettingsSaveFailed">Failed to save settings.</s>
   <s name="NoEffortOption">Default</s>

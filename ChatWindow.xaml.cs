@@ -11,41 +11,46 @@ namespace FastAsk;
 
 /// <summary>
 /// Incognito-like quick chat window that creates a conversation on the first message,
-/// streams replies with expandable tool call details, and archives the conversation on close.
+/// streams replies with expandable tool call details and end-of-message metrics,
+/// and archives on close unless closed via the keep button.
 /// </summary>
 public partial class ChatWindow : Window
 {
     const bool IsLogEnabled = true;
 
     readonly AntigravityClient _client;
+    readonly QuotaMetricsService _quotaMetrics;
     readonly Action _openSettings;
-    readonly Action<Task> _registerArchiveTask;
+    readonly Action<string, bool> _scheduleArchive;
     readonly Action<ChatWindow> _onRemoved;
     readonly ObservableCollection<ChatMessageViewModel> _messages = [];
 
     ModelCatalogSnapshot? _catalog;
     string? _conversationId;
     CancellationTokenSource? _activeTurnCts;
+    CancellationTokenSource? _quotaPollCts;
     bool _isBusy;
     bool _isClosingOrDisposed;
     bool _suppressArchive;
     bool _isLoadingModels;
+    bool _wasRevealed;
 
     internal ChatWindow(
         AntigravityClient client,
+        QuotaMetricsService quotaMetrics,
         Action openSettings,
-        Action<Task> registerArchiveTask,
+        Action<string, bool> scheduleArchive,
         Action<ChatWindow> onRemoved)
     {
         InitializeComponent();
         _client = client;
+        _quotaMetrics = quotaMetrics;
         _openSettings = openSettings;
-        _registerArchiveTask = registerArchiveTask;
+        _scheduleArchive = scheduleArchive;
         _onRemoved = onRemoved;
 
         MessagesItemsControl.ItemsSource = _messages;
-        Width = Math.Clamp(Settings.WindowWidth.Value, MinWidth, 1400);
-        Height = Math.Clamp(Settings.WindowHeight.Value, MinHeight, 1100);
+        ApplySavedBoundsOrCenter();
         Topmost = Settings.AlwaysOnTop.Value;
 
         ApplyLocalization();
@@ -70,8 +75,9 @@ public partial class ChatWindow : Window
     /// <summary>Displays the pre-warmed window immediately, focuses input, and refreshes models asynchronously.</summary>
     internal void RevealAndFocus()
     {
+        _wasRevealed = true;
         Topmost = Settings.AlwaysOnTop.Value;
-        CenterOnCurrentScreen();
+        ApplySavedBoundsOrCenter();
         Show();
         Activate();
 
@@ -91,11 +97,47 @@ public partial class ChatWindow : Window
         Close();
     }
 
-    void CenterOnCurrentScreen()
+    void ApplySavedBoundsOrCenter()
     {
+        if (Settings.RememberWindowBounds.Value)
+        {
+            Width = Math.Clamp(Settings.WindowWidth.Value, MinWidth, 1600);
+            Height = Math.Clamp(Settings.WindowHeight.Value, MinHeight, 1200);
+
+            double left = Settings.WindowLeft.Value;
+            double top = Settings.WindowTop.Value;
+            if (double.IsFinite(left) && double.IsFinite(top))
+            {
+                double minLeft = SystemParameters.VirtualScreenLeft;
+                double minTop = SystemParameters.VirtualScreenTop;
+                double maxLeft = minLeft + SystemParameters.VirtualScreenWidth - 100;
+                double maxTop = minTop + SystemParameters.VirtualScreenHeight - 80;
+                Left = Math.Clamp(left, minLeft, Math.Max(minLeft, maxLeft));
+                Top = Math.Clamp(top, minTop, Math.Max(minTop, maxTop));
+                return;
+            }
+        }
+        else
+        {
+            Width = 660;
+            Height = 560;
+        }
+
         var workArea = SystemParameters.WorkArea;
         Left = workArea.Left + (workArea.Width - Width) / 2;
         Top = workArea.Top + (workArea.Height - Height) / 2.2;
+    }
+
+    void PersistBoundsIfEnabled()
+    {
+        if (!_wasRevealed || !Settings.RememberWindowBounds.Value || WindowState != WindowState.Normal)
+            return;
+
+        Settings.WindowWidth.Value = Math.Round(ActualWidth > 0 ? ActualWidth : Width);
+        Settings.WindowHeight.Value = Math.Round(ActualHeight > 0 ? ActualHeight : Height);
+        Settings.WindowLeft.Value = Math.Round(Left);
+        Settings.WindowTop.Value = Math.Round(Top);
+        ApplicationServices.SaveSettings();
     }
 
     void ApplyLocalization()
@@ -104,9 +146,10 @@ public partial class ChatWindow : Window
         TitleText.Text = Strings.AppTitle;
         IncognitoBadgeText.Text = Strings.IncognitoBadge;
         SettingsButton.ToolTip = Strings.ButtonSettings;
+        CloseKeepButton.ToolTip = Strings.ButtonCloseWithoutArchive;
         CloseButton.ToolTip = Strings.ButtonClose;
         EmptyStateTitleText.Text = Strings.EmptyStateTitle;
-        EmptyStateSubtitleText.Text = string.Format(Strings.EmptyStateSubtitle, DefaultHotkeyLabel);
+        EmptyStateSubtitleText.Text = string.Format(Strings.EmptyStateSubtitle, CurrentHotkeyLabel());
         InputPlaceholderText.Text = Strings.InputPlaceholder;
         SendButton.Content = _isBusy ? Strings.ButtonStop : Strings.ButtonSend;
 
@@ -117,6 +160,9 @@ public partial class ChatWindow : Window
             msg.NotifyLocalizationChanged();
     }
 
+    static string CurrentHotkeyLabel() =>
+        string.IsNullOrWhiteSpace(Settings.HotkeyLabel.Value) ? DefaultHotkeyLabel : Settings.HotkeyLabel.Value;
+
     void OnLanguageChanged() => Dispatcher.BeginInvoke(ApplyLocalization);
 
     void OnSettingsSaved()
@@ -126,8 +172,12 @@ public partial class ChatWindow : Window
             if (_isClosingOrDisposed)
                 return;
             Topmost = Settings.AlwaysOnTop.Value;
+            EmptyStateSubtitleText.Text = string.Format(Strings.EmptyStateSubtitle, CurrentHotkeyLabel());
             if (_conversationId is null)
                 ApplyModelSelection(Settings.DefaultModel.Value, Settings.DefaultEffort.Value);
+
+            foreach (var msg in _messages)
+                msg.RefreshSettingsVisibility();
         });
     }
 
@@ -288,6 +338,13 @@ public partial class ChatWindow : Window
 
     void SettingsButton_Click(object sender, RoutedEventArgs e) => _openSettings();
 
+    void CloseKeepButton_Click(object sender, RoutedEventArgs e)
+    {
+        _suppressArchive = true;
+        Log($"Closing window without archiving; id={_conversationId}", isRun: IsLogEnabled);
+        Close();
+    }
+
     void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
     void SendButton_Click(object sender, RoutedEventArgs e)
@@ -315,12 +372,18 @@ public partial class ChatWindow : Window
         if (string.IsNullOrEmpty(text))
             return;
 
+        // Cancel any previous turn's lingering quota confirmation polling before starting a new message.
+        _quotaPollCts?.Cancel();
+        _quotaPollCts?.Dispose();
+        _quotaPollCts = null;
+
         InputTextBox.Clear();
         EmptyStatePanel.Visibility = Visibility.Collapsed;
 
         string selectedModelName = (ModelComboBox.SelectedItem as ModelGroup)?.Name ?? Settings.DefaultModel.Value;
         string selectedEffort = EffortComboBox.IsEnabled ? (EffortComboBox.SelectedItem as string ?? Settings.DefaultEffort.Value) : string.Empty;
         string modelBadge = string.IsNullOrEmpty(selectedEffort) ? selectedModelName : $"{selectedModelName} ({selectedEffort})";
+        string family = QuotaMetricsService.DetectFamily(selectedModelName);
 
         _messages.Add(new ChatMessageViewModel(true, text));
         var assistantMsg = new ChatMessageViewModel(false, string.Empty, modelBadge) { IsStreaming = true };
@@ -332,6 +395,7 @@ public partial class ChatWindow : Window
         _activeTurnCts = new CancellationTokenSource();
         var ct = _activeTurnCts.Token;
         var sw = Stopwatch.StartNew();
+        double? quotaBaseline = null;
 
         var result = await RunSafelyAsync(async token =>
         {
@@ -348,6 +412,8 @@ public partial class ChatWindow : Window
                 ConversationIdTextBlock.Text = _conversationId.Length > 8 ? _conversationId[..8] : _conversationId;
             }
 
+            quotaBaseline = await _quotaMetrics.BeginTurnAsync(family, token);
+
             return await _client.SendMessageAndStreamAsync(
                 _conversationId,
                 text,
@@ -359,7 +425,10 @@ public partial class ChatWindow : Window
 
         sw.Stop();
         if (_isClosingOrDisposed)
+        {
+            _quotaMetrics.EndTurnWithoutPolling(family);
             return;
+        }
 
         assistantMsg.IsStreaming = false;
         SetBusy(false);
@@ -368,11 +437,13 @@ public partial class ChatWindow : Window
 
         if (result.Status == OperationStatus.Canceled)
         {
+            _quotaMetrics.EndTurnWithoutPolling(family);
             assistantMsg.Text = string.IsNullOrEmpty(assistantMsg.Text) ? Strings.StatusCanceled : assistantMsg.Text;
             StatusTextBlock.Text = Strings.StatusCanceled;
         }
         else if (!result.Succeeded)
         {
+            _quotaMetrics.EndTurnWithoutPolling(family);
             assistantMsg.IsError = true;
             assistantMsg.Text = result.Error?.Message ?? Strings.StatusFailed;
             StatusTextBlock.Text = Strings.StatusFailed;
@@ -380,12 +451,20 @@ public partial class ChatWindow : Window
         else if (result.Value is { } finalSnap)
         {
             ApplyStreamUpdate(assistantMsg, finalSnap);
+            assistantMsg.UpdateContextAndTimestamp(
+                finalSnap.InputTokens,
+                finalSnap.CacheReadTokens,
+                finalSnap.ContextLimit,
+                finalSnap.CompletedAt ?? DateTimeOffset.Now);
+
             if (finalSnap.IsCanceled)
             {
+                _quotaMetrics.EndTurnWithoutPolling(family);
                 StatusTextBlock.Text = Strings.StatusCanceled;
             }
             else if (!string.IsNullOrEmpty(finalSnap.ErrorMessage))
             {
+                _quotaMetrics.EndTurnWithoutPolling(family);
                 assistantMsg.IsError = true;
                 if (string.IsNullOrEmpty(assistantMsg.Text))
                     assistantMsg.Text = finalSnap.ErrorMessage;
@@ -394,11 +473,30 @@ public partial class ChatWindow : Window
             else
             {
                 StatusTextBlock.Text = string.Format(Strings.StatusCompleted, sw.Elapsed.TotalSeconds);
+                StartPostTurnQuotaPolling(family, quotaBaseline, assistantMsg);
             }
         }
 
         ScrollToBottom();
         InputTextBox.Focus();
+    }
+
+    void StartPostTurnQuotaPolling(string family, double? baseline, ChatMessageViewModel assistantMsg)
+    {
+        if (family != "Gemini")
+            return;
+
+        _quotaPollCts = new CancellationTokenSource();
+        var pollToken = _quotaPollCts.Token;
+        _ = _quotaMetrics.ObserveSettledDeltaAsync(
+            family,
+            baseline,
+            delta => Dispatcher.BeginInvoke(() =>
+            {
+                if (!_isClosingOrDisposed)
+                    assistantMsg.UpdateQuotaDelta(delta);
+            }),
+            pollToken);
     }
 
     void ApplyStreamUpdate(ChatMessageViewModel assistantMsg, ChatTurnSnapshot snapshot)
@@ -414,6 +512,13 @@ public partial class ChatWindow : Window
 
         if (snapshot.ToolUsages.Length > 0)
             assistantMsg.UpdateToolCalls(snapshot.ToolUsages);
+
+        if (snapshot.InputTokens > 0 || snapshot.CacheReadTokens > 0)
+            assistantMsg.UpdateContextAndTimestamp(
+                snapshot.InputTokens,
+                snapshot.CacheReadTokens,
+                snapshot.ContextLimit,
+                snapshot.CompletedAt ?? DateTimeOffset.Now);
 
         ScrollToBottom();
     }
@@ -441,30 +546,14 @@ public partial class ChatWindow : Window
 
     void ChatWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        PersistBoundsIfEnabled();
         _isClosingOrDisposed = true;
         _activeTurnCts?.Cancel();
+        _quotaPollCts?.Cancel();
         Hide();
 
         if (!_suppressArchive && _conversationId is { Length: > 0 } convId)
-        {
-            Log($"Window closed; archiving conversation; id={convId}", isRun: IsLogEnabled);
-            var archiveTask = RunSafelyAsync(async token =>
-            {
-                if (_isBusy)
-                {
-                    try
-                    {
-                        await _client.CancelTurnAsync(convId, token);
-                    }
-                    catch (Exception ex) when (!token.IsCancellationRequested)
-                    {
-                        Log($"Cancel before archive failed; continuing archive; id={convId}; err={ex.Message}", isRun: IsLogEnabled);
-                    }
-                }
-                await _client.ArchiveConversationAsync(convId, token);
-            });
-            _registerArchiveTask(archiveTask);
-        }
+            _scheduleArchive(convId, _isBusy);
     }
 
     void ChatWindow_Closed(object? sender, EventArgs e)
@@ -473,6 +562,8 @@ public partial class ChatWindow : Window
         SettingsManager.SettingsSaved -= OnSettingsSaved;
         _activeTurnCts?.Dispose();
         _activeTurnCts = null;
+        _quotaPollCts?.Dispose();
+        _quotaPollCts = null;
         _onRemoved(this);
     }
 }
