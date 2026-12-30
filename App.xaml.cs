@@ -143,14 +143,20 @@ public partial class App : System.Windows.Application
 
         if (_settingsWindow is not null)
         {
+            _settingsWindow.Topmost = Settings.AlwaysOnTop.Value;
             _settingsWindow.Activate();
+            GlobalHotkeyService.ForceForeground(new System.Windows.Interop.WindowInteropHelper(_settingsWindow).Handle);
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_client, RegisterConfiguredHotkey);
+        _settingsWindow = new SettingsWindow(_client, RegisterConfiguredHotkey)
+        {
+            Topmost = Settings.AlwaysOnTop.Value
+        };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
+        GlobalHotkeyService.ForceForeground(new System.Windows.Interop.WindowInteropHelper(_settingsWindow).Handle);
     }
 
     void ShutdownApp()

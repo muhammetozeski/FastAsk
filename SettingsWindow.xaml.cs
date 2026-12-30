@@ -27,12 +27,18 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _client = client;
         _reapplyHotkey = reapplyHotkey;
+        Topmost = Settings.AlwaysOnTop.Value;
 
         ApplyLocalization();
         LoadCurrentValues();
 
         LocManager.LanguageChanged += OnLanguageChanged;
-        Closed += (_, _) => LocManager.LanguageChanged -= OnLanguageChanged;
+        SettingsManager.SettingsSaved += OnSettingsSaved;
+        Closed += (_, _) =>
+        {
+            LocManager.LanguageChanged -= OnLanguageChanged;
+            SettingsManager.SettingsSaved -= OnSettingsSaved;
+        };
         _ = RefreshModelsAsync();
     }
 
@@ -61,6 +67,11 @@ public partial class SettingsWindow : Window
     {
         ApplyLocalization();
         PopulateLanguageOptions(Settings.Language.Value);
+    });
+
+    void OnSettingsSaved() => Dispatcher.BeginInvoke(() =>
+    {
+        Topmost = Settings.AlwaysOnTop.Value;
     });
 
     void LoadCurrentValues()
