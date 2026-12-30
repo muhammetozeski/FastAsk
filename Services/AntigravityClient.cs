@@ -68,8 +68,10 @@ internal sealed class AntigravityClient : IDisposable
         ["rpcaction"] = "rpc_action"
     };
 
+    const int ConnectionVerifyTtlSeconds = 60;
     readonly SemaphoreSlim _connectionLock = new(1, 1);
     AntigravityConnectionInfo? _connection;
+    DateTimeOffset _lastConnectionVerifiedAt = DateTimeOffset.MinValue;
     JsonObject? _cachedTemplateUserConfig;
     ModelCatalogSnapshot? _cachedModels;
 
@@ -95,11 +97,27 @@ internal sealed class AntigravityClient : IDisposable
         bool forceRefresh = false,
         CancellationToken cancellationToken = default)
     {
+        if (!forceRefresh
+            && _connection is { } cached
+            && (DateTimeOffset.UtcNow - _lastConnectionVerifiedAt).TotalSeconds < ConnectionVerifyTtlSeconds
+            && IsProcessAlive(cached.ServerPid))
+            return cached;
+
         await _connectionLock.WaitAsync(cancellationToken);
         try
         {
-            if (!forceRefresh && _connection is not null && await ProbeConnectionAsync(_connection, cancellationToken))
-                return _connection;
+            if (!forceRefresh && _connection is not null)
+            {
+                if ((DateTimeOffset.UtcNow - _lastConnectionVerifiedAt).TotalSeconds < ConnectionVerifyTtlSeconds
+                    && IsProcessAlive(_connection.ServerPid))
+                    return _connection;
+
+                if (await ProbeConnectionAsync(_connection, cancellationToken))
+                {
+                    _lastConnectionVerifiedAt = DateTimeOffset.UtcNow;
+                    return _connection;
+                }
+            }
 
             var sw = Stopwatch.StartNew();
             Log($"Discovering Antigravity local service; forceRefresh={forceRefresh}", isRun: IsLogEnabled);
@@ -108,6 +126,7 @@ internal sealed class AntigravityClient : IDisposable
                 var found = await DiscoverFromDaemonFilesAsync(cancellationToken)
                     ?? throw new InvalidOperationException("No running Antigravity desktop session was found.");
                 _connection = found;
+                _lastConnectionVerifiedAt = DateTimeOffset.UtcNow;
                 return found;
             }
             finally
@@ -121,6 +140,9 @@ internal sealed class AntigravityClient : IDisposable
             _connectionLock.Release();
         }
     }
+
+    /// <summary>Marks the cached connection stale so the next call re-probes or rediscovers it.</summary>
+    void InvalidateConnection() => _lastConnectionVerifiedAt = DateTimeOffset.MinValue;
 
     /// <summary>Loads the available models and efforts from Antigravity's GetUserStatus endpoint.</summary>
     /// <param name="forceRefresh">Whether to bypass the in-memory model catalog cache.</param>

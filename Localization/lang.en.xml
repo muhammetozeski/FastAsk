@@ -2,8 +2,6 @@
 <strings>
   <LanguageName>English</LanguageName>
   <s name="AppTitle">FastAsk</s>
-  <s name="AppDescription">A fast, incognito-like quick chat window for Antigravity.</s>
-  <s name="IncognitoBadge">Archives on close</s>
   <s name="SettingLanguage">Language</s>
   <s name="LanguageSystem">Follow Windows</s>
   <s name="SettingsTitle">FastAsk Settings</s>
@@ -22,15 +20,10 @@
   <s name="SettingHotkeyReset">Reset</s>
   <s name="SettingHotkeyHint">Hotkey: {0} (opens a fresh empty chat window immediately on every press)</s>
   <s name="SettingInvalidArchiveDelay">Archive delay must be an integer greater than or equal to 0.</s>
-  <s name="ButtonCloseWithoutArchive">Close without archiving</s>
-  <s name="SettingsSaved">Settings saved.</s>
-  <s name="SettingsSaveFailed">Failed to save settings.</s>
-  <s name="NoEffortOption">Default</s>
   <s name="ButtonSave">Save</s>
   <s name="ButtonCancel">Cancel</s>
-  <s name="ButtonRetry">Retry</s>
-  <s name="ButtonClose">Close</s>
-  <s name="ButtonOpenFolder">Open folder</s>
+  <s name="ButtonClose">Archive and close</s>
+  <s name="ButtonCloseWithoutArchive">Close without archiving</s>
   <s name="ButtonSend">Send</s>
   <s name="ButtonStop">Stop</s>
   <s name="ButtonCopy">Copy</s>
@@ -61,8 +54,8 @@
   <s name="StatusCompleted">Completed ({0:F1} s)</s>
   <s name="StatusCanceled">Operation canceled.</s>
   <s name="StatusFailed">The operation could not be completed.</s>
-  <s name="StatusArchiving">Archiving conversation...</s>
-  <s name="StatusArchived">Conversation archived.</s>
   <s name="StatusHotkeyFailed">Could not register hotkey {0}; another program may be using it.</s>
   <s name="StatusModelLoadFailed">Could not load model list; using saved default.</s>
+  <s name="SettingsSaveFailed">Failed to save settings.</s>
+  <s name="NoEffortOption">Default</s>
 </strings>

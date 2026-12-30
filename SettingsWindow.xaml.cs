@@ -34,6 +34,7 @@ public partial class SettingsWindow : Window
 
         LocManager.LanguageChanged += OnLanguageChanged;
         SettingsManager.SettingsSaved += OnSettingsSaved;
+        SourceInitialized += (_, _) => GlobalHotkeyService.ApplyRoundedCorners(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         Closed += (_, _) =>
         {
             LocManager.LanguageChanged -= OnLanguageChanged;

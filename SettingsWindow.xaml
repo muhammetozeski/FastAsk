@@ -7,15 +7,19 @@
         MinWidth="440"
         MinHeight="500"
         WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
+        AllowsTransparency="False"
+        Background="#11131A"
         WindowStartupLocation="CenterScreen"
+        TextOptions.TextFormattingMode="Display"
         PreviewKeyDown="Window_PreviewKeyDown">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome ResizeBorderThickness="6" CaptionHeight="0" GlassFrameThickness="1" />
+    </WindowChrome.WindowChrome>
 
     <Border Background="{StaticResource BgRootBrush}"
             BorderBrush="{StaticResource BorderSubtleBrush}"
             BorderThickness="1"
-            CornerRadius="14"
             ClipToBounds="True">
         <Grid>
             <Grid.RowDefinitions>

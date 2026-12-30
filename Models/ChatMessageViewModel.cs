@@ -41,6 +41,8 @@ internal sealed class ToolCallViewModel : INotifyPropertyChanged
     public string ResultLabel => Strings.ToolResultLabel;
     public string StatusLabel => Strings.ToolStatusLabel;
 
+    public string ToolHeaderText => $"{ToolName} — {StatusText}";
+
     public void UpdateFrom(ToolUsageItem item)
     {
         InputText = item.InputText;
@@ -48,6 +50,7 @@ internal sealed class ToolCallViewModel : INotifyPropertyChanged
         StatusText = item.StatusText;
         IsError = item.IsError;
         IsRunning = item.IsRunning;
+        OnPropertyChanged(nameof(ToolHeaderText));
     }
 
     public void NotifyLocalizationChanged()
@@ -95,9 +98,9 @@ internal sealed class ChatMessageViewModel : INotifyPropertyChanged
     }
 
     public bool IsUser { get; }
-    public string RoleLabel => IsUser ? Strings.RoleUser : Strings.RoleAssistant;
+    public string RoleLabel => IsUser ? Strings.RoleUser : (HasModelBadge ? ModelBadge : Strings.RoleAssistant);
     public string Text { get => _text; set => SetField(ref _text, value); }
-    public string ModelBadge { get => _modelBadge; set { if (SetField(ref _modelBadge, value)) OnPropertyChanged(nameof(HasModelBadge)); } }
+    public string ModelBadge { get => _modelBadge; set { if (SetField(ref _modelBadge, value)) { OnPropertyChanged(nameof(HasModelBadge)); OnPropertyChanged(nameof(RoleLabel)); } } }
     public bool HasModelBadge => !string.IsNullOrWhiteSpace(_modelBadge);
     public bool IsStreaming { get => _isStreaming; set => SetField(ref _isStreaming, value); }
     public bool IsError { get => _isError; set => SetField(ref _isError, value); }
@@ -120,6 +123,7 @@ internal sealed class ChatMessageViewModel : INotifyPropertyChanged
     public bool ShowDotAfterCost => HasCost && (HasWeeklyPct || HasContext || HasTimestamp);
     public bool ShowDotAfterWeekly => HasWeeklyPct && (HasContext || HasTimestamp);
     public bool ShowDotAfterContext => HasContext && HasTimestamp;
+    public string MetricsVersion => $"{_costText}|{_weeklyPctText}|{_contextText}|{_timestampText}";
 
     public void UpdateToolCalls(ToolUsageItem[] items)
     {
@@ -187,6 +191,7 @@ internal sealed class ChatMessageViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowDotAfterCost));
         OnPropertyChanged(nameof(ShowDotAfterWeekly));
         OnPropertyChanged(nameof(ShowDotAfterContext));
+        OnPropertyChanged(nameof(MetricsVersion));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
 using Windows.Win32.UI.Input.KeyboardAndMouse;
 using Windows.Win32.UI.WindowsAndMessaging;
 
@@ -140,6 +141,18 @@ internal sealed class GlobalHotkeyService : IDisposable
             _source.Dispose();
             _source = null;
         }
+    }
+
+    /// <summary>Applies native Windows 11 rounded corners so the window avoids AllowsTransparency software overhead.</summary>
+    /// <param name="hwndHandle">Native window handle.</param>
+    public static unsafe void ApplyRoundedCorners(IntPtr hwndHandle)
+    {
+        var preference = DWM_WINDOW_CORNER_PREFERENCE.DWMWCP_ROUND;
+        PInvoke.DwmSetWindowAttribute(
+            new HWND(hwndHandle),
+            DWMWINDOWATTRIBUTE.DWMWA_WINDOW_CORNER_PREFERENCE,
+            &preference,
+            (uint)sizeof(DWM_WINDOW_CORNER_PREFERENCE));
     }
 
     /// <summary>Brings a WPF window to the foreground reliably even when invoked from a global hotkey.</summary>

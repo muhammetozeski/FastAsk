@@ -10,8 +10,6 @@ internal static class Strings
 {
     // Application.
     public static string AppTitle = "FastAsk";
-    public static string AppDescription = "Antigravity için hızlı, gizli mod benzeri sohbet penceresi.";
-    public static string IncognitoBadge = "Kapatınca arşivlenir";
 
     // Language.
     public static string SettingLanguage = "Dil";
@@ -34,17 +32,12 @@ internal static class Strings
     public static string SettingHotkeyReset = "Sıfırla";
     public static string SettingHotkeyHint = "Kısayol: {0} (her basışta boş bir sohbet penceresi hemen açılır)";
     public static string SettingInvalidArchiveDelay = "Arşivleme gecikmesi 0 veya daha büyük tam sayı olmalıdır.";
-    public static string ButtonCloseWithoutArchive = "Arşivlemeden kapat";
-    public static string SettingsSaved = "Ayarlar kaydedildi.";
-    public static string SettingsSaveFailed = "Ayarlar kaydedilemedi.";
-    public static string NoEffortOption = "Varsayılan";
 
     // Commands.
     public static string ButtonSave = "Kaydet";
     public static string ButtonCancel = "Vazgeç";
-    public static string ButtonRetry = "Yeniden dene";
-    public static string ButtonClose = "Kapat";
-    public static string ButtonOpenFolder = "Klasörü aç";
+    public static string ButtonClose = "Arşivleyip kapat";
+    public static string ButtonCloseWithoutArchive = "Arşivlemeden kapat";
     public static string ButtonSend = "Gönder";
     public static string ButtonStop = "Durdur";
     public static string ButtonCopy = "Kopyala";
@@ -81,8 +74,8 @@ internal static class Strings
     public static string StatusCompleted = "Tamamlandı ({0:F1} sn)";
     public static string StatusCanceled = "İşlem iptal edildi.";
     public static string StatusFailed = "İşlem tamamlanamadı.";
-    public static string StatusArchiving = "Sohbet arşivleniyor...";
-    public static string StatusArchived = "Sohbet arşivlendi.";
     public static string StatusHotkeyFailed = "{0} kısayolu kaydedilemedi; başka bir program kullanıyor olabilir.";
     public static string StatusModelLoadFailed = "Model listesi alınamadı; kayıtlı varsayılan kullanılıyor.";
+    public static string SettingsSaveFailed = "Ayarlar kaydedilemedi.";
+    public static string NoEffortOption = "Varsayılan";
 }

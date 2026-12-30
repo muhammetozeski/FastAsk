@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using FastAsk.Localization;
 using FastAsk.Models;
 using FastAsk.Services;
@@ -11,12 +12,14 @@ namespace FastAsk;
 
 /// <summary>
 /// Incognito-like quick chat window that creates a conversation on the first message,
-/// streams replies with expandable tool call details and end-of-message metrics,
+/// streams replies with coalesced UI updates, expandable tool call details, and end-of-message metrics,
 /// and archives on close unless closed via the keep button.
 /// </summary>
 public partial class ChatWindow : Window
 {
     const bool IsLogEnabled = true;
+    const int StreamFlushIntervalMs = 33;
+    const double AutoScrollThresholdPx = 64.0;
 
     readonly AntigravityClient _client;
     readonly QuotaMetricsService _quotaMetrics;
@@ -24,11 +27,15 @@ public partial class ChatWindow : Window
     readonly Action<string, bool> _scheduleArchive;
     readonly Action<ChatWindow> _onRemoved;
     readonly ObservableCollection<ChatMessageViewModel> _messages = [];
+    readonly DispatcherTimer _streamFlushTimer;
 
     ModelCatalogSnapshot? _catalog;
     string? _conversationId;
     CancellationTokenSource? _activeTurnCts;
     CancellationTokenSource? _quotaPollCts;
+    ChatMessageViewModel? _activeAssistantMsg;
+    ChatTurnSnapshot? _pendingStreamSnapshot;
+    int _turnGeneration;
     bool _isBusy;
     bool _isClosingOrDisposed;
     bool _suppressArchive;
@@ -49,6 +56,12 @@ public partial class ChatWindow : Window
         _scheduleArchive = scheduleArchive;
         _onRemoved = onRemoved;
 
+        _streamFlushTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(StreamFlushIntervalMs)
+        };
+        _streamFlushTimer.Tick += StreamFlushTimer_Tick;
+
         MessagesItemsControl.ItemsSource = _messages;
         ApplySavedBoundsOrCenter();
         Topmost = Settings.AlwaysOnTop.Value;
@@ -62,10 +75,11 @@ public partial class ChatWindow : Window
         Closing += ChatWindow_Closing;
     }
 
-    /// <summary>Initializes the native HWND and layout in RAM while staying hidden.</summary>
+    /// <summary>Initializes the native HWND, DWM rounded corners, and layout in RAM while staying hidden.</summary>
     internal void Prewarm()
     {
-        new WindowInteropHelper(this).EnsureHandle();
+        var hwnd = new WindowInteropHelper(this).EnsureHandle();
+        GlobalHotkeyService.ApplyRoundedCorners(hwnd);
         Measure(new System.Windows.Size(Width, Height));
         Arrange(new Rect(0, 0, Width, Height));
         UpdateLayout();
@@ -82,6 +96,7 @@ public partial class ChatWindow : Window
         Activate();
 
         var hwnd = new WindowInteropHelper(this).Handle;
+        GlobalHotkeyService.ApplyRoundedCorners(hwnd);
         GlobalHotkeyService.ForceForeground(hwnd);
         InputTextBox.Focus();
         Keyboard.Focus(InputTextBox);
@@ -144,7 +159,6 @@ public partial class ChatWindow : Window
     {
         Title = Strings.AppTitle;
         TitleText.Text = Strings.AppTitle;
-        IncognitoBadgeText.Text = Strings.IncognitoBadge;
         SettingsButton.ToolTip = Strings.ButtonSettings;
         CloseKeepButton.ToolTip = Strings.ButtonCloseWithoutArchive;
         CloseButton.ToolTip = Strings.ButtonClose;
@@ -154,7 +168,7 @@ public partial class ChatWindow : Window
         SendButton.Content = _isBusy ? Strings.ButtonStop : Strings.ButtonSend;
 
         if (!_isBusy && string.IsNullOrEmpty(_conversationId))
-            StatusTextBlock.Text = Strings.StatusReady;
+            StatusTextBox.Text = Strings.StatusReady;
 
         foreach (var msg in _messages)
             msg.NotifyLocalizationChanged();
@@ -211,7 +225,7 @@ public partial class ChatWindow : Window
         if (_catalog is not null)
             return;
 
-        StatusTextBlock.Text = Strings.StatusConnecting;
+        StatusTextBox.Text = Strings.StatusConnecting;
         var result = await RunSafelyAsync(token => _client.GetModelsAsync(cancellationToken: token));
         if (_isClosingOrDisposed)
             return;
@@ -219,11 +233,12 @@ public partial class ChatWindow : Window
         if (result.Succeeded && result.Value is not null)
         {
             BindCatalog(result.Value);
-            StatusTextBlock.Text = Strings.StatusConnected;
+            if (!_isBusy)
+                StatusTextBox.Text = Strings.StatusConnected;
         }
-        else
+        else if (!_isBusy)
         {
-            StatusTextBlock.Text = Strings.StatusOffline;
+            StatusTextBox.Text = Strings.StatusOffline;
         }
     }
 
@@ -362,8 +377,27 @@ public partial class ChatWindow : Window
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string text && !string.IsNullOrEmpty(text))
         {
             System.Windows.Clipboard.SetText(text);
-            StatusTextBlock.Text = Strings.ButtonCopied;
+            if (!_isBusy)
+                StatusTextBox.Text = Strings.ButtonCopied;
         }
+    }
+
+    void StreamFlushTimer_Tick(object? sender, EventArgs e)
+    {
+        var snapshot = Interlocked.Exchange(ref _pendingStreamSnapshot, null);
+        if (snapshot is null)
+        {
+            _streamFlushTimer.Stop();
+            return;
+        }
+
+        if (_isClosingOrDisposed || !_isBusy || _activeAssistantMsg is null)
+        {
+            _streamFlushTimer.Stop();
+            return;
+        }
+
+        ApplyStreamUpdate(_activeAssistantMsg, snapshot, isFinal: false);
     }
 
     async Task SendCurrentMessageAsync()
@@ -372,7 +406,6 @@ public partial class ChatWindow : Window
         if (string.IsNullOrEmpty(text))
             return;
 
-        // Cancel any previous turn's lingering quota confirmation polling before starting a new message.
         _quotaPollCts?.Cancel();
         _quotaPollCts?.Dispose();
         _quotaPollCts = null;
@@ -388,10 +421,13 @@ public partial class ChatWindow : Window
         _messages.Add(new ChatMessageViewModel(true, text));
         var assistantMsg = new ChatMessageViewModel(false, string.Empty, modelBadge) { IsStreaming = true };
         _messages.Add(assistantMsg);
-        ScrollToBottom();
+        MessagesScrollViewer.ScrollToEnd();
 
+        int myGeneration = Interlocked.Increment(ref _turnGeneration);
+        _activeAssistantMsg = assistantMsg;
+        Interlocked.Exchange(ref _pendingStreamSnapshot, null);
         SetBusy(true);
-        StatusTextBlock.Text = Strings.StatusWorking;
+        StatusTextBox.Text = Strings.StatusWorking;
         _activeTurnCts = new CancellationTokenSource();
         var ct = _activeTurnCts.Token;
         var sw = Stopwatch.StartNew();
@@ -408,22 +444,46 @@ public partial class ChatWindow : Window
 
             if (_conversationId is null)
             {
-                _conversationId = await _client.StartConversationAsync(modelEntry, token);
-                ConversationIdTextBlock.Text = _conversationId.Length > 8 ? _conversationId[..8] : _conversationId;
-            }
+                var startTask = _client.StartConversationAsync(modelEntry, token);
+                var baselineTask = _quotaMetrics.BeginTurnAsync(family, token);
+                await Task.WhenAll(startTask, baselineTask);
 
-            quotaBaseline = await _quotaMetrics.BeginTurnAsync(family, token);
+                _conversationId = startTask.Result;
+                quotaBaseline = baselineTask.Result;
+                ConversationIdTextBox.Text = _conversationId;
+            }
+            else
+            {
+                quotaBaseline = await _quotaMetrics.BeginTurnAsync(family, token);
+            }
 
             return await _client.SendMessageAndStreamAsync(
                 _conversationId,
                 text,
                 modelEntry,
                 Settings.ExtraAgentsInstructions.Value,
-                snapshot => Dispatcher.BeginInvoke(() => ApplyStreamUpdate(assistantMsg, snapshot)),
+                snapshot =>
+                {
+                    if (Volatile.Read(ref _turnGeneration) != myGeneration || _isClosingOrDisposed)
+                        return;
+                    Interlocked.Exchange(ref _pendingStreamSnapshot, snapshot);
+                    if (!_streamFlushTimer.IsEnabled)
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if (Volatile.Read(ref _turnGeneration) == myGeneration && _isBusy && !_streamFlushTimer.IsEnabled)
+                                _streamFlushTimer.Start();
+                        });
+                },
                 token);
         }, ct);
 
         sw.Stop();
+        // Stop timer and discard any queued frames BEFORE setting final status so stale frames cannot overwrite it.
+        _streamFlushTimer.Stop();
+        Interlocked.Exchange(ref _pendingStreamSnapshot, null);
+        Interlocked.Increment(ref _turnGeneration);
+        _activeAssistantMsg = null;
+
         if (_isClosingOrDisposed)
         {
             _quotaMetrics.EndTurnWithoutPolling(family);
@@ -439,18 +499,18 @@ public partial class ChatWindow : Window
         {
             _quotaMetrics.EndTurnWithoutPolling(family);
             assistantMsg.Text = string.IsNullOrEmpty(assistantMsg.Text) ? Strings.StatusCanceled : assistantMsg.Text;
-            StatusTextBlock.Text = Strings.StatusCanceled;
+            StatusTextBox.Text = Strings.StatusCanceled;
         }
         else if (!result.Succeeded)
         {
             _quotaMetrics.EndTurnWithoutPolling(family);
             assistantMsg.IsError = true;
             assistantMsg.Text = result.Error?.Message ?? Strings.StatusFailed;
-            StatusTextBlock.Text = Strings.StatusFailed;
+            StatusTextBox.Text = Strings.StatusFailed;
         }
         else if (result.Value is { } finalSnap)
         {
-            ApplyStreamUpdate(assistantMsg, finalSnap);
+            ApplyStreamUpdate(assistantMsg, finalSnap, isFinal: true);
             assistantMsg.UpdateContextAndTimestamp(
                 finalSnap.InputTokens,
                 finalSnap.CacheReadTokens,
@@ -460,7 +520,7 @@ public partial class ChatWindow : Window
             if (finalSnap.IsCanceled)
             {
                 _quotaMetrics.EndTurnWithoutPolling(family);
-                StatusTextBlock.Text = Strings.StatusCanceled;
+                StatusTextBox.Text = Strings.StatusCanceled;
             }
             else if (!string.IsNullOrEmpty(finalSnap.ErrorMessage))
             {
@@ -468,16 +528,16 @@ public partial class ChatWindow : Window
                 assistantMsg.IsError = true;
                 if (string.IsNullOrEmpty(assistantMsg.Text))
                     assistantMsg.Text = finalSnap.ErrorMessage;
-                StatusTextBlock.Text = Strings.StatusFailed;
+                StatusTextBox.Text = Strings.StatusFailed;
             }
             else
             {
-                StatusTextBlock.Text = string.Format(Strings.StatusCompleted, sw.Elapsed.TotalSeconds);
+                StatusTextBox.Text = string.Format(Strings.StatusCompleted, sw.Elapsed.TotalSeconds);
                 StartPostTurnQuotaPolling(family, quotaBaseline, assistantMsg);
             }
         }
 
-        ScrollToBottom();
+        MessagesScrollViewer.ScrollToEnd();
         InputTextBox.Focus();
     }
 
@@ -499,15 +559,18 @@ public partial class ChatWindow : Window
             pollToken);
     }
 
-    void ApplyStreamUpdate(ChatMessageViewModel assistantMsg, ChatTurnSnapshot snapshot)
+    void ApplyStreamUpdate(ChatMessageViewModel assistantMsg, ChatTurnSnapshot snapshot, bool isFinal)
     {
         if (_isClosingOrDisposed)
             return;
 
+        bool wasNearBottom = IsNearBottom();
+
         if (!string.IsNullOrEmpty(snapshot.AssistantText))
         {
             assistantMsg.Text = snapshot.AssistantText;
-            StatusTextBlock.Text = Strings.StatusGenerating;
+            if (!isFinal && _isBusy)
+                StatusTextBox.Text = Strings.StatusGenerating;
         }
 
         if (snapshot.ToolUsages.Length > 0)
@@ -520,7 +583,14 @@ public partial class ChatWindow : Window
                 snapshot.ContextLimit,
                 snapshot.CompletedAt ?? DateTimeOffset.Now);
 
-        ScrollToBottom();
+        if (wasNearBottom)
+            MessagesScrollViewer.ScrollToEnd();
+    }
+
+    bool IsNearBottom()
+    {
+        double remaining = MessagesScrollViewer.ExtentHeight - MessagesScrollViewer.ViewportHeight - MessagesScrollViewer.VerticalOffset;
+        return remaining <= AutoScrollThresholdPx;
     }
 
     async Task CancelActiveTurnAsync()
@@ -529,7 +599,7 @@ public partial class ChatWindow : Window
             await RunSafelyAsync(token => _client.CancelTurnAsync(id, token));
 
         _activeTurnCts?.Cancel();
-        StatusTextBlock.Text = Strings.StatusCanceled;
+        StatusTextBox.Text = Strings.StatusCanceled;
     }
 
     void SetBusy(bool busy)
@@ -539,15 +609,12 @@ public partial class ChatWindow : Window
         SendButton.Content = busy ? Strings.ButtonStop : Strings.ButtonSend;
     }
 
-    void ScrollToBottom()
-    {
-        MessagesScrollViewer.ScrollToEnd();
-    }
-
     void ChatWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         PersistBoundsIfEnabled();
         _isClosingOrDisposed = true;
+        _streamFlushTimer.Stop();
+        Interlocked.Increment(ref _turnGeneration);
         _activeTurnCts?.Cancel();
         _quotaPollCts?.Cancel();
         Hide();
@@ -560,6 +627,7 @@ public partial class ChatWindow : Window
     {
         LocManager.LanguageChanged -= OnLanguageChanged;
         SettingsManager.SettingsSaved -= OnSettingsSaved;
+        _streamFlushTimer.Tick -= StreamFlushTimer_Tick;
         _activeTurnCts?.Dispose();
         _activeTurnCts = null;
         _quotaPollCts?.Dispose();
